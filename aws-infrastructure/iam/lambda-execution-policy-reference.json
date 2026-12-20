@@ -1,0 +1,32 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ScopedDynamoDBAccess",
+      "Effect": "Allow",
+      "Action": ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:Query"],
+      "Resource": [
+        "arn:aws:dynamodb:${AWS_REGION}:${AWS_ACCOUNT_ID}:table/GoldenHour*",
+        "arn:aws:dynamodb:${AWS_REGION}:${AWS_ACCOUNT_ID}:table/GoldenHour*/index/*"
+      ]
+    },
+    {
+      "Sid": "ScopedSNSPublish",
+      "Effect": "Allow",
+      "Action": ["sns:Publish"],
+      "Resource": "arn:aws:sns:${AWS_REGION}:${AWS_ACCOUNT_ID}:golden-hour-alerts-*"
+    },
+    {
+      "Sid": "ScopedEventBridgeScheduler",
+      "Effect": "Allow",
+      "Action": ["scheduler:CreateSchedule", "scheduler:DeleteSchedule"],
+      "Resource": "arn:aws:scheduler:${AWS_REGION}:${AWS_ACCOUNT_ID}:schedule/golden-hour-timeouts-*/*"
+    },
+    {
+      "Sid": "ScopedHandoverS3Write",
+      "Effect": "Allow",
+      "Action": ["s3:PutObject"],
+      "Resource": "arn:aws:s3:::${HANDOVER_BUCKET_NAME}/handovers/*"
+    }
+  ]
+}

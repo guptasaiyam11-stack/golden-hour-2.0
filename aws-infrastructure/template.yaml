@@ -1,0 +1,354 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  Golden Hour 2.0 - Winter Rescue (Winter Hacks 2026)
+  Genuine AWS SAM template: 7 modular Lambda functions + ReferralTimeoutFunction +
+  ApiRouterFunction, 9 DynamoDB tables, API Gateway HTTP API, SNS, EventBridge Scheduler,
+  Cognito, Private S3, CloudWatch Logs, and least-privilege IAM.
+
+Parameters:
+  EnvironmentName: {Type: String, Default: dev, AllowedValues: [dev, staging, prod]}
+  DemoMode: {Type: String, Default: "true", AllowedValues: ["true", "false"]}
+  ReferralTimeoutSeconds: {Type: Number, Default: 45, MinValue: 15, MaxValue: 300}
+  MainWebsiteOrigin: {Type: String, Default: "http://localhost:5173"}
+  HospitalPortalOrigin: {Type: String, Default: "http://localhost:5174"}
+
+Globals:
+  Function:
+    Runtime: python3.12
+    Timeout: 25
+    MemorySize: 256
+    Tracing: Active
+    CodeUri: ../shared-backend
+    Environment:
+      Variables:
+        APP_MODE: cloud
+        APP_ENV: !If [IsProd, production, aws]
+        DEMO_MODE: !Ref DemoMode
+        PATIENTS_TABLE: !Ref PatientsTable
+        EMERGENCIES_TABLE: !Ref EmergenciesTable
+        HOSPITALS_TABLE: !Ref HospitalsTable
+        REFERRALS_TABLE: !Ref ReferralsTable
+        AMBULANCES_TABLE: !Ref AmbulancesTable
+        NOTIFICATIONS_TABLE: !Ref NotificationsTable
+        HANDOVERS_TABLE: !Ref HandoversTable
+        TRACKING_TABLE: !Ref TrackingTable
+        AUDIT_TABLE: !Ref AuditTable
+        SNS_TOPIC_ARN: !Ref AlertsTopic
+        SCHEDULER_GROUP_NAME: !Ref ReferralTimeoutScheduleGroup
+        HANDOVER_BUCKET_NAME: !Ref HandoverArchiveBucket
+        COGNITO_USER_POOL_ID: !Ref GoldenHourUserPool
+        COGNITO_APP_CLIENT_ID: !Ref GoldenHourUserPoolClient
+        REFERRAL_TIMEOUT_SECONDS: !Ref ReferralTimeoutSeconds
+        ALLOWED_ORIGINS: !Sub "${MainWebsiteOrigin},${HospitalPortalOrigin}"
+        WEATHER_API_ENABLED: "true"
+
+Conditions:
+  IsProd: !Equals [!Ref EnvironmentName, prod]
+
+Resources:
+  GoldenHourHttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      StageName: !Ref EnvironmentName
+      CorsConfiguration:
+        AllowOrigins:
+          - !Ref MainWebsiteOrigin
+          - !Ref HospitalPortalOrigin
+        AllowHeaders: [Content-Type, Authorization, X-Demo-Token, X-Idempotency-Key]
+        AllowMethods: [GET, POST, PUT, PATCH, DELETE, OPTIONS]
+      Auth:
+        Authorizers:
+          CognitoJwtAuthorizer:
+            IdentitySource: $request.header.Authorization
+            JwtConfiguration:
+              issuer: !Sub https://cognito-idp.${AWS::Region}.amazonaws.com/${GoldenHourUserPool}
+              audience: [!Ref GoldenHourUserPoolClient]
+
+  GoldenHourUserPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: !Sub golden-hour-users-${EnvironmentName}
+      AutoVerifiedAttributes: [email]
+      UsernameAttributes: [email]
+      Schema: [{Name: hospital_id, AttributeDataType: String, Mutable: true}]
+
+  GoldenHourUserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      ClientName: !Sub golden-hour-web-${EnvironmentName}
+      UserPoolId: !Ref GoldenHourUserPool
+      GenerateSecret: false
+      ExplicitAuthFlows: [ALLOW_USER_SRP_AUTH, ALLOW_USER_PASSWORD_AUTH, ALLOW_REFRESH_TOKEN_AUTH]
+
+  AdminGroup: {Type: AWS::Cognito::UserPoolGroup, Properties: {GroupName: ADMIN, UserPoolId: !Ref GoldenHourUserPool}}
+  DispatcherGroup: {Type: AWS::Cognito::UserPoolGroup, Properties: {GroupName: DISPATCHER, UserPoolId: !Ref GoldenHourUserPool}}
+  ParamedicGroup: {Type: AWS::Cognito::UserPoolGroup, Properties: {GroupName: PARAMEDIC, UserPoolId: !Ref GoldenHourUserPool}}
+  PatientGroup: {Type: AWS::Cognito::UserPoolGroup, Properties: {GroupName: PATIENT, UserPoolId: !Ref GoldenHourUserPool}}
+  HospitalGroup: {Type: AWS::Cognito::UserPoolGroup, Properties: {GroupName: HOSPITAL, UserPoolId: !Ref GoldenHourUserPool}}
+
+  PatientsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub GoldenHourPatients-${EnvironmentName}
+      BillingMode: PAY_PER_REQUEST
+      SSESpecification: {SSEEnabled: true}
+      AttributeDefinitions: [{AttributeName: patient_id, AttributeType: S}, {AttributeName: entity_partition, AttributeType: S}, {AttributeName: created_at, AttributeType: S}]
+      KeySchema: [{AttributeName: patient_id, KeyType: HASH}]
+      GlobalSecondaryIndexes:
+        - {IndexName: partition-created-index, KeySchema: [{AttributeName: entity_partition, KeyType: HASH}, {AttributeName: created_at, KeyType: RANGE}], Projection: {ProjectionType: ALL}}
+
+  HospitalsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub GoldenHourHospitals-${EnvironmentName}
+      BillingMode: PAY_PER_REQUEST
+      SSESpecification: {SSEEnabled: true}
+      AttributeDefinitions: [{AttributeName: hospital_id, AttributeType: S}, {AttributeName: entity_partition, AttributeType: S}]
+      KeySchema: [{AttributeName: hospital_id, KeyType: HASH}]
+      GlobalSecondaryIndexes:
+        - {IndexName: partition-hospital-index, KeySchema: [{AttributeName: entity_partition, KeyType: HASH}, {AttributeName: hospital_id, KeyType: RANGE}], Projection: {ProjectionType: ALL}}
+
+  EmergenciesTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub GoldenHourEmergencies-${EnvironmentName}
+      BillingMode: PAY_PER_REQUEST
+      SSESpecification: {SSEEnabled: true}
+      AttributeDefinitions: [{AttributeName: emergency_id, AttributeType: S}, {AttributeName: status, AttributeType: S}, {AttributeName: created_at, AttributeType: S}, {AttributeName: entity_partition, AttributeType: S}]
+      KeySchema: [{AttributeName: emergency_id, KeyType: HASH}]
+      GlobalSecondaryIndexes:
+        - {IndexName: status-created-index, KeySchema: [{AttributeName: status, KeyType: HASH}, {AttributeName: created_at, KeyType: RANGE}], Projection: {ProjectionType: ALL}}
+        - {IndexName: partition-created-index, KeySchema: [{AttributeName: entity_partition, KeyType: HASH}, {AttributeName: created_at, KeyType: RANGE}], Projection: {ProjectionType: ALL}}
+
+  ReferralsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub GoldenHourReferrals-${EnvironmentName}
+      BillingMode: PAY_PER_REQUEST
+      SSESpecification: {SSEEnabled: true}
+      AttributeDefinitions: [{AttributeName: referral_id, AttributeType: S}, {AttributeName: emergency_id, AttributeType: S}, {AttributeName: hospital_id, AttributeType: S}, {AttributeName: created_at, AttributeType: S}, {AttributeName: entity_partition, AttributeType: S}]
+      KeySchema: [{AttributeName: referral_id, KeyType: HASH}]
+      GlobalSecondaryIndexes:
+        - {IndexName: emergency-created-index, KeySchema: [{AttributeName: emergency_id, KeyType: HASH}, {AttributeName: created_at, KeyType: RANGE}], Projection: {ProjectionType: ALL}}
+        - {IndexName: hospital-created-index, KeySchema: [{AttributeName: hospital_id, KeyType: HASH}, {AttributeName: created_at, KeyType: RANGE}], Projection: {ProjectionType: ALL}}
+        - {IndexName: partition-created-index, KeySchema: [{AttributeName: entity_partition, KeyType: HASH}, {AttributeName: created_at, KeyType: RANGE}], Projection: {ProjectionType: ALL}}
+
+  AmbulancesTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub GoldenHourAmbulances-${EnvironmentName}
+      BillingMode: PAY_PER_REQUEST
+      SSESpecification: {SSEEnabled: true}
+      AttributeDefinitions: [{AttributeName: ambulance_id, AttributeType: S}, {AttributeName: entity_partition, AttributeType: S}]
+      KeySchema: [{AttributeName: ambulance_id, KeyType: HASH}]
+      GlobalSecondaryIndexes:
+        - {IndexName: partition-ambulance-index, KeySchema: [{AttributeName: entity_partition, KeyType: HASH}, {AttributeName: ambulance_id, KeyType: RANGE}], Projection: {ProjectionType: ALL}}
+
+  NotificationsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub GoldenHourNotifications-${EnvironmentName}
+      BillingMode: PAY_PER_REQUEST
+      SSESpecification: {SSEEnabled: true}
+      AttributeDefinitions: [{AttributeName: target_key, AttributeType: S}, {AttributeName: created_at_id, AttributeType: S}, {AttributeName: entity_id, AttributeType: S}]
+      KeySchema: [{AttributeName: target_key, KeyType: HASH}, {AttributeName: created_at_id, KeyType: RANGE}]
+      GlobalSecondaryIndexes:
+        - {IndexName: entity-created-index, KeySchema: [{AttributeName: entity_id, KeyType: HASH}, {AttributeName: created_at_id, KeyType: RANGE}], Projection: {ProjectionType: ALL}}
+
+  HandoversTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub GoldenHourHandovers-${EnvironmentName}
+      BillingMode: PAY_PER_REQUEST
+      SSESpecification: {SSEEnabled: true}
+      AttributeDefinitions: [{AttributeName: handover_id, AttributeType: S}, {AttributeName: emergency_id, AttributeType: S}, {AttributeName: hospital_id, AttributeType: S}, {AttributeName: created_at, AttributeType: S}]
+      KeySchema: [{AttributeName: handover_id, KeyType: HASH}]
+      GlobalSecondaryIndexes:
+        - {IndexName: emergency-created-index, KeySchema: [{AttributeName: emergency_id, KeyType: HASH}, {AttributeName: created_at, KeyType: RANGE}], Projection: {ProjectionType: ALL}}
+        - {IndexName: hospital-created-index, KeySchema: [{AttributeName: hospital_id, KeyType: HASH}, {AttributeName: created_at, KeyType: RANGE}], Projection: {ProjectionType: ALL}}
+
+  TrackingTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub GoldenHourTracking-${EnvironmentName}
+      BillingMode: PAY_PER_REQUEST
+      SSESpecification: {SSEEnabled: true}
+      TimeToLiveSpecification: {AttributeName: expires_at, Enabled: true}
+      AttributeDefinitions: [{AttributeName: tracking_token_hash, AttributeType: S}, {AttributeName: emergency_id, AttributeType: S}]
+      KeySchema: [{AttributeName: tracking_token_hash, KeyType: HASH}]
+      GlobalSecondaryIndexes:
+        - {IndexName: emergency-index, KeySchema: [{AttributeName: emergency_id, KeyType: HASH}], Projection: {ProjectionType: ALL}}
+
+  AuditTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub GoldenHourAudit-${EnvironmentName}
+      BillingMode: PAY_PER_REQUEST
+      SSESpecification: {SSEEnabled: true}
+      AttributeDefinitions: [{AttributeName: pk, AttributeType: S}, {AttributeName: sk, AttributeType: S}, {AttributeName: record_type, AttributeType: S}]
+      KeySchema: [{AttributeName: pk, KeyType: HASH}, {AttributeName: sk, KeyType: RANGE}]
+      GlobalSecondaryIndexes:
+        - {IndexName: record-type-sk-index, KeySchema: [{AttributeName: record_type, KeyType: HASH}, {AttributeName: sk, KeyType: RANGE}], Projection: {ProjectionType: ALL}}
+
+  AlertsTopic: {Type: AWS::SNS::Topic, Properties: {TopicName: !Sub golden-hour-alerts-${EnvironmentName}}}
+
+  HandoverArchiveBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketEncryption: {ServerSideEncryptionConfiguration: [{ServerSideEncryptionByDefault: {SSEAlgorithm: AES256}}]}
+      PublicAccessBlockConfiguration: {BlockPublicAcls: true, BlockPublicPolicy: true, IgnorePublicAcls: true, RestrictPublicBuckets: true}
+      VersioningConfiguration: {Status: Enabled}
+
+  ReferralTimeoutScheduleGroup: {Type: AWS::Scheduler::ScheduleGroup, Properties: {Name: !Sub golden-hour-timeouts-${EnvironmentName}}}
+
+  EventBridgeSchedulerInvokeRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement: [{Effect: Allow, Principal: {Service: scheduler.amazonaws.com}, Action: sts:AssumeRole}]
+      Policies:
+        - PolicyName: InvokeTimeoutLambdaOnly
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement: [{Effect: Allow, Action: [lambda:InvokeFunction], Resource: !Sub arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:golden-hour-timeout-${EnvironmentName}}]
+
+  CreateEmergencyFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub golden-hour-create-emergency-${EnvironmentName}
+      Handler: app.lambdas.create_emergency.handler
+      Environment: {Variables: {SCHEDULER_ROLE_ARN: !GetAtt EventBridgeSchedulerInvokeRole.Arn, TIMEOUT_LAMBDA_ARN: !Sub arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:golden-hour-timeout-${EnvironmentName}}}
+      Policies:
+        - DynamoDBCrudPolicy: {TableName: !Ref EmergenciesTable}
+        - DynamoDBReadPolicy: {TableName: !Ref HospitalsTable}
+        - DynamoDBCrudPolicy: {TableName: !Ref ReferralsTable}
+        - DynamoDBCrudPolicy: {TableName: !Ref NotificationsTable}
+        - DynamoDBCrudPolicy: {TableName: !Ref AuditTable}
+        - SNSPublishMessagePolicy: {TopicName: !GetAtt AlertsTopic.TopicName}
+      Events:
+        Route: {Type: HttpApi, Properties: {ApiId: !Ref GoldenHourHttpApi, Path: /emergencies, Method: POST}}
+
+  FindNearbyHospitalsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub golden-hour-find-hospitals-${EnvironmentName}
+      Handler: app.lambdas.find_nearby_hospitals.handler
+      Policies:
+        - DynamoDBReadPolicy: {TableName: !Ref HospitalsTable}
+        - DynamoDBReadPolicy: {TableName: !Ref ReferralsTable}
+      Events:
+        Route: {Type: HttpApi, Properties: {ApiId: !Ref GoldenHourHttpApi, Path: /hospitals, Method: GET}}
+
+  AcceptEmergencyFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub golden-hour-accept-emergency-${EnvironmentName}
+      Handler: app.lambdas.accept_emergency.handler
+      Policies:
+        - DynamoDBCrudPolicy: {TableName: !Ref EmergenciesTable}
+        - DynamoDBCrudPolicy: {TableName: !Ref ReferralsTable}
+        - DynamoDBCrudPolicy: {TableName: !Ref NotificationsTable}
+        - DynamoDBCrudPolicy: {TableName: !Ref AuditTable}
+        - SNSPublishMessagePolicy: {TopicName: !GetAtt AlertsTopic.TopicName}
+      Events:
+        Route: {Type: HttpApi, Properties: {ApiId: !Ref GoldenHourHttpApi, Path: '/referrals/{referral_id}/accept', Method: POST}}
+
+  RejectEmergencyFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub golden-hour-reject-emergency-${EnvironmentName}
+      Handler: app.lambdas.reject_emergency.handler
+      Environment: {Variables: {SCHEDULER_ROLE_ARN: !GetAtt EventBridgeSchedulerInvokeRole.Arn, TIMEOUT_LAMBDA_ARN: !Sub arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:golden-hour-timeout-${EnvironmentName}}}
+      Policies:
+        - DynamoDBCrudPolicy: {TableName: !Ref EmergenciesTable}
+        - DynamoDBReadPolicy: {TableName: !Ref HospitalsTable}
+        - DynamoDBCrudPolicy: {TableName: !Ref ReferralsTable}
+        - DynamoDBCrudPolicy: {TableName: !Ref NotificationsTable}
+        - DynamoDBCrudPolicy: {TableName: !Ref AuditTable}
+        - SNSPublishMessagePolicy: {TopicName: !GetAtt AlertsTopic.TopicName}
+      Events:
+        Route: {Type: HttpApi, Properties: {ApiId: !Ref GoldenHourHttpApi, Path: '/referrals/{referral_id}/reject', Method: POST}}
+
+  AssignAmbulanceFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub golden-hour-assign-ambulance-${EnvironmentName}
+      Handler: app.lambdas.assign_ambulance.handler
+      Policies:
+        - DynamoDBCrudPolicy: {TableName: !Ref EmergenciesTable}
+        - DynamoDBCrudPolicy: {TableName: !Ref AmbulancesTable}
+        - DynamoDBCrudPolicy: {TableName: !Ref NotificationsTable}
+        - DynamoDBCrudPolicy: {TableName: !Ref AuditTable}
+        - SNSPublishMessagePolicy: {TopicName: !GetAtt AlertsTopic.TopicName}
+      Events:
+        Route: {Type: HttpApi, Properties: {ApiId: !Ref GoldenHourHttpApi, Path: '/emergencies/{emergency_id}/assign-ambulance', Method: POST}}
+
+  UpdateEmergencyStatusFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub golden-hour-update-status-${EnvironmentName}
+      Handler: app.lambdas.update_emergency_status.handler
+      Policies:
+        - DynamoDBCrudPolicy: {TableName: !Ref EmergenciesTable}
+        - DynamoDBCrudPolicy: {TableName: !Ref AmbulancesTable}
+        - DynamoDBCrudPolicy: {TableName: !Ref NotificationsTable}
+        - DynamoDBCrudPolicy: {TableName: !Ref AuditTable}
+        - SNSPublishMessagePolicy: {TopicName: !GetAtt AlertsTopic.TopicName}
+      Events:
+        Route: {Type: HttpApi, Properties: {ApiId: !Ref GoldenHourHttpApi, Path: '/emergencies/{emergency_id}/status', Method: PATCH}}
+
+  SendEmergencyNotificationFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub golden-hour-send-notification-${EnvironmentName}
+      Handler: app.lambdas.send_emergency_notification.handler
+      Policies:
+        - DynamoDBCrudPolicy: {TableName: !Ref NotificationsTable}
+        - SNSPublishMessagePolicy: {TopicName: !GetAtt AlertsTopic.TopicName}
+      Events:
+        Route: {Type: HttpApi, Properties: {ApiId: !Ref GoldenHourHttpApi, Path: /notifications/send, Method: POST}}
+
+  ReferralTimeoutFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub golden-hour-timeout-${EnvironmentName}
+      Handler: app.lambda_entry.timeout_handler
+      Environment: {Variables: {SCHEDULER_ROLE_ARN: !GetAtt EventBridgeSchedulerInvokeRole.Arn, TIMEOUT_LAMBDA_ARN: !Sub arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:golden-hour-timeout-${EnvironmentName}}}
+      Policies:
+        - DynamoDBCrudPolicy: {TableName: !Ref EmergenciesTable}
+        - DynamoDBReadPolicy: {TableName: !Ref HospitalsTable}
+        - DynamoDBCrudPolicy: {TableName: !Ref ReferralsTable}
+        - DynamoDBCrudPolicy: {TableName: !Ref NotificationsTable}
+        - DynamoDBCrudPolicy: {TableName: !Ref AuditTable}
+        - SNSPublishMessagePolicy: {TopicName: !GetAtt AlertsTopic.TopicName}
+
+  ApiRouterFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub golden-hour-api-${EnvironmentName}
+      Handler: app.lambda_entry.lambda_handler
+      Environment: {Variables: {SCHEDULER_ROLE_ARN: !GetAtt EventBridgeSchedulerInvokeRole.Arn, TIMEOUT_LAMBDA_ARN: !Sub arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:golden-hour-timeout-${EnvironmentName}}}
+      Policies:
+        - DynamoDBCrudPolicy: {TableName: !Ref PatientsTable}
+        - DynamoDBCrudPolicy: {TableName: !Ref EmergenciesTable}
+        - DynamoDBCrudPolicy: {TableName: !Ref HospitalsTable}
+        - DynamoDBCrudPolicy: {TableName: !Ref ReferralsTable}
+        - DynamoDBCrudPolicy: {TableName: !Ref AmbulancesTable}
+        - DynamoDBCrudPolicy: {TableName: !Ref NotificationsTable}
+        - DynamoDBCrudPolicy: {TableName: !Ref HandoversTable}
+        - DynamoDBCrudPolicy: {TableName: !Ref TrackingTable}
+        - DynamoDBCrudPolicy: {TableName: !Ref AuditTable}
+        - SNSPublishMessagePolicy: {TopicName: !GetAtt AlertsTopic.TopicName}
+        - S3WritePolicy: {BucketName: !Ref HandoverArchiveBucket}
+      Events:
+        ProxyRoot: {Type: HttpApi, Properties: {ApiId: !Ref GoldenHourHttpApi, Path: '/{proxy+}', Method: ANY}}
+        HealthRoot: {Type: HttpApi, Properties: {ApiId: !Ref GoldenHourHttpApi, Path: '/', Method: GET}}
+
+Outputs:
+  ApiEndpointUrl: {Value: !Sub https://${GoldenHourHttpApi}.execute-api.${AWS::Region}.amazonaws.com/${EnvironmentName}}
+  HospitalsTableName: {Value: !Ref HospitalsTable}
+  EmergenciesTableName: {Value: !Ref EmergenciesTable}
+  AmbulancesTableName: {Value: !Ref AmbulancesTable}
+  NotificationsTableName: {Value: !Ref NotificationsTable}

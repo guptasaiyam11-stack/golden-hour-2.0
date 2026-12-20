@@ -1,0 +1,18 @@
+{
+  "rawPath": "/emergencies/EMG-DEMO0001/assign-ambulance",
+  "httpMethod": "POST",
+  "pathParameters": {
+    "emergency_id": "EMG-DEMO0001"
+  },
+  "headers": {
+    "Content-Type": "application/json",
+    "Authorization": "Bearer <DISPATCHER_TOKEN>"
+  },
+  "body": "{\"ambulance_id\": \"AMB-WINTER-108\"}",
+  "requestContext": {
+    "http": {
+      "method": "POST",
+      "path": "/emergencies/EMG-DEMO0001/assign-ambulance"
+    }
+  }
+}

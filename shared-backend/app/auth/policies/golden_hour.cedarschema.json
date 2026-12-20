@@ -1,0 +1,186 @@
+{
+  "GoldenHour": {
+    "entityTypes": {
+      "User": {
+        "shape": {
+          "type": "Record",
+          "attributes": {
+            "role": {
+              "type": "String",
+              "required": true
+            },
+            "hospital_id": {
+              "type": "String",
+              "required": false
+            }
+          }
+        }
+      },
+      "Emergency": {
+        "shape": {
+          "type": "Record",
+          "attributes": {
+            "created_by": {
+              "type": "String",
+              "required": false
+            }
+          }
+        }
+      },
+      "HospitalResource": {
+        "shape": {
+          "type": "Record",
+          "attributes": {
+            "hospital_id": {
+              "type": "String",
+              "required": true
+            }
+          }
+        }
+      },
+      "TrackingLink": {
+        "shape": {
+          "type": "Record",
+          "attributes": {
+            "emergency_id": {
+              "type": "String",
+              "required": true
+            }
+          }
+        }
+      }
+    },
+    "actions": {
+      "CreateEmergency": {
+        "appliesTo": {
+          "principalTypes": [
+            "User"
+          ],
+          "resourceTypes": [
+            "Emergency"
+          ]
+        }
+      },
+      "CreateReferrals": {
+        "appliesTo": {
+          "principalTypes": [
+            "User"
+          ],
+          "resourceTypes": [
+            "Emergency"
+          ]
+        }
+      },
+      "SelectHospital": {
+        "appliesTo": {
+          "principalTypes": [
+            "User"
+          ],
+          "resourceTypes": [
+            "Emergency"
+          ]
+        }
+      },
+      "ProcessTimeout": {
+        "appliesTo": {
+          "principalTypes": [
+            "User"
+          ],
+          "resourceTypes": [
+            "Emergency"
+          ]
+        }
+      },
+      "SubmitHandover": {
+        "appliesTo": {
+          "principalTypes": [
+            "User"
+          ],
+          "resourceTypes": [
+            "Emergency"
+          ]
+        }
+      },
+      "ViewDispatcherAnalytics": {
+        "appliesTo": {
+          "principalTypes": [
+            "User"
+          ],
+          "resourceTypes": [
+            "Emergency"
+          ]
+        }
+      },
+      "ViewHospitalReferrals": {
+        "appliesTo": {
+          "principalTypes": [
+            "User"
+          ],
+          "resourceTypes": [
+            "HospitalResource"
+          ]
+        }
+      },
+      "RespondReferral": {
+        "appliesTo": {
+          "principalTypes": [
+            "User"
+          ],
+          "resourceTypes": [
+            "HospitalResource"
+          ]
+        }
+      },
+      "UpdateHospitalAvailability": {
+        "appliesTo": {
+          "principalTypes": [
+            "User"
+          ],
+          "resourceTypes": [
+            "HospitalResource"
+          ]
+        }
+      },
+      "ViewHospitalHandovers": {
+        "appliesTo": {
+          "principalTypes": [
+            "User"
+          ],
+          "resourceTypes": [
+            "HospitalResource"
+          ]
+        }
+      },
+      "ConfirmHandover": {
+        "appliesTo": {
+          "principalTypes": [
+            "User"
+          ],
+          "resourceTypes": [
+            "HospitalResource"
+          ]
+        }
+      },
+      "ViewHospitalAnalytics": {
+        "appliesTo": {
+          "principalTypes": [
+            "User"
+          ],
+          "resourceTypes": [
+            "HospitalResource"
+          ]
+        }
+      },
+      "ViewFamilyTracking": {
+        "appliesTo": {
+          "principalTypes": [
+            "User"
+          ],
+          "resourceTypes": [
+            "TrackingLink"
+          ]
+        }
+      }
+    }
+  }
+}

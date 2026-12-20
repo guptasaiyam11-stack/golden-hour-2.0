@@ -1,0 +1,18 @@
+{
+  "rawPath": "/emergencies/EMG-DEMO0001/status",
+  "httpMethod": "PATCH",
+  "pathParameters": {
+    "emergency_id": "EMG-DEMO0001"
+  },
+  "headers": {
+    "Content-Type": "application/json",
+    "Authorization": "Bearer <DISPATCHER_TOKEN>"
+  },
+  "body": "{\"status\": \"EN_ROUTE\", \"ambulance_location\": \"Sahastradhara Crossing (Low Visibility)\"}",
+  "requestContext": {
+    "http": {
+      "method": "PATCH",
+      "path": "/emergencies/EMG-DEMO0001/status"
+    }
+  }
+}

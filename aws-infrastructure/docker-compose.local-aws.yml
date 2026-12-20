@@ -1,0 +1,39 @@
+# =============================================================================
+# Zero-Cost Local AWS Emulation Compose File (Works with Docker Desktop OR Finch)
+#
+# Option A (Zero account, zero token): DynamoDB Local container on port 8001
+#   docker compose -f aws-infrastructure/docker-compose.local-aws.yml up -d dynamodb-local
+#   (Or run Java DynamoDB Local directly on Windows 11 with zero containers!)
+#
+# Option B (Full LocalStack Hobby Emulator: DynamoDB + SNS + EventBridge on :4566)
+#   Note: LocalStack 2026 images require a FREE LocalStack Hobby auth token
+#   (set $env:LOCALSTACK_AUTH_TOKEN before running). Never requires a credit card.
+#   docker compose -f aws-infrastructure/docker-compose.local-aws.yml --profile localstack up -d
+# =============================================================================
+
+services:
+  dynamodb-local:
+    image: amazon/dynamodb-local:latest
+    container_name: gh2-dynamodb-local
+    command: "-jar DynamoDBLocal.jar -sharedDb -dbPath /home/dynamodblocal/data"
+    ports:
+      - "8001:8000"
+    volumes:
+      - dynamodb_local_data:/home/dynamodblocal/data
+
+  localstack:
+    image: localstack/localstack:latest
+    container_name: gh2-localstack
+    profiles: ["localstack"]
+    ports:
+      - "4566:4566"
+    environment:
+      - SERVICES=dynamodb,sns,events,s3,logs
+      - DEFAULT_REGION=ap-south-1
+      - LOCALSTACK_AUTH_TOKEN=${LOCALSTACK_AUTH_TOKEN:-}
+    volumes:
+      - localstack_data:/var/lib/localstack
+
+volumes:
+  dynamodb_local_data:
+  localstack_data:

@@ -1,0 +1,18 @@
+{
+  "rawPath": "/referrals/REF-EMG-DEMO0001-HOSP-A/reject",
+  "httpMethod": "POST",
+  "pathParameters": {
+    "referral_id": "REF-EMG-DEMO0001-HOSP-A"
+  },
+  "headers": {
+    "Content-Type": "application/json",
+    "Authorization": "Bearer <HOSP_A_TOKEN>"
+  },
+  "body": "{\"rejection_reason\": \"All trauma bays occupied during fog surge.\"}",
+  "requestContext": {
+    "http": {
+      "method": "POST",
+      "path": "/referrals/REF-EMG-DEMO0001-HOSP-A/reject"
+    }
+  }
+}

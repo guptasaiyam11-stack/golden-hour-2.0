@@ -1,0 +1,19 @@
+{
+  "rawPath": "/hospitals",
+  "httpMethod": "GET",
+  "headers": {
+    "Content-Type": "application/json"
+  },
+  "queryStringParameters": {
+    "lat": "30.3420",
+    "lon": "78.0620",
+    "facilities": "EMERGENCY,TRAUMA_CARE,ICU"
+  },
+  "body": "",
+  "requestContext": {
+    "http": {
+      "method": "GET",
+      "path": "/hospitals"
+    }
+  }
+}

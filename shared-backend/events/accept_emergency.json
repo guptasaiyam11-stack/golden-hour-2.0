@@ -1,0 +1,18 @@
+{
+  "rawPath": "/referrals/REF-EMG-DEMO0001-HOSP-C/accept",
+  "httpMethod": "POST",
+  "pathParameters": {
+    "referral_id": "REF-EMG-DEMO0001-HOSP-C"
+  },
+  "headers": {
+    "Content-Type": "application/json",
+    "Authorization": "Bearer <HOSP_C_TOKEN>"
+  },
+  "body": "{\"preparation_notes\": \"Warming Trauma Bay 1 cleared.\"}",
+  "requestContext": {
+    "http": {
+      "method": "POST",
+      "path": "/referrals/REF-EMG-DEMO0001-HOSP-C/accept"
+    }
+  }
+}

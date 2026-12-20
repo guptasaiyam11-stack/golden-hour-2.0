@@ -1,0 +1,15 @@
+{
+  "rawPath": "/notifications/send",
+  "httpMethod": "POST",
+  "headers": {
+    "Content-Type": "application/json",
+    "Authorization": "Bearer <DISPATCHER_TOKEN>"
+  },
+  "body": "{\"title\": \"Dense Winter Fog Delay Warning\", \"message\": \"Visibility <350m on Rajpur Corridor; expect +5 min transit.\", \"severity\": \"WARNING\", \"target_role\": \"ALL\", \"emergency_id\": \"EMG-DEMO0001\"}",
+  "requestContext": {
+    "http": {
+      "method": "POST",
+      "path": "/notifications/send"
+    }
+  }
+}

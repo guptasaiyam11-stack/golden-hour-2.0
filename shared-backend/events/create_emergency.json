@@ -1,0 +1,17 @@
+{
+  "rawPath": "/emergencies",
+  "httpMethod": "POST",
+  "headers": {
+    "Content-Type": "application/json",
+    "Authorization": "Bearer <DEMO_TOKEN>",
+    "X-Idempotency-Key": "winter-demo-event-001"
+  },
+  "queryStringParameters": {},
+  "body": "{\"patient_name\": \"Aarav Sharma (Fictional)\", \"age\": 34, \"category\": \"TRAUMA_ACCIDENT\", \"priority\": \"CRITICAL\", \"description\": \"Dense winter fog road skid near Rajpur junction with suspected leg fracture and mild hypothermia.\", \"required_facilities\": [\"EMERGENCY\", \"TRAUMA_CARE\", \"ICU\"], \"latitude\": 30.342, \"longitude\": 78.062, \"ambulance_location\": \"Rajpur-Sahastradhara Fog Corridor, Dehradun (Demo)\", \"auto_dispatch_referrals\": true, \"hospital_ids\": [\"HOSP-A\", \"HOSP-B\", \"HOSP-C\"], \"timeout_seconds\": 45}",
+  "requestContext": {
+    "http": {
+      "method": "POST",
+      "path": "/emergencies"
+    }
+  }
+}
